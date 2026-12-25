@@ -49,11 +49,13 @@ It turns new local WeChat messages (group chats & direct messages) into structur
 
 ### 方式 A：免安装 exe 包（推荐给所有人，最省事）
 
-1. 在 GitHub 右侧 **Releases** 下载最新版 `WeChatLive-windows-x64.zip`。
+1. 在 GitHub 右侧 **Releases** 下载最新版压缩包（当前文件名为 `WeChatLive-v1.0.0-windows-x64.zip`）。
 2. **完整解压整个文件夹**到桌面或任意目录（不要只把里面的 `.exe` 单独拖出来，它会找不到旁边的运行库）。
 3. 打开电脑版微信并登录。
 4. 双击文件夹里的 `WeChatLive.exe`，几秒钟后桌面小窗口自动出现。
 5. 点「连接本地微信」→ 显示你的真实账号与会话数后，同步即自动开始。
+
+> **如果双击时弹出蓝色提示「Windows 已保护你的电脑」（SmartScreen）**：这是因为个人开源项目的 exe 没有做商业代码签名，并非病毒。点击提示里的 **「更多信息」** → 再点 **「仍要运行」** 即可正常启动。
 
 ### 方式 B：双击 `start.bat`（源码运行，适合喜欢改代码的人）
 
