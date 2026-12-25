@@ -1,0 +1,7 @@
+flask>=3.0
+flask-cors>=4.0
+psutil>=5.9
+# 导入名为 wechatauto，PyPI 包名为 wechatauto-replica（注意不是 wechatauto）。
+# 本程序调用了其数据库内部接口（_open / _message_dbs / _friendly_content），
+# 锁定在已实测验证的版本，避免上游新版本内部接口变动导致不可用。
+wechatauto-replica==1.2.4.4

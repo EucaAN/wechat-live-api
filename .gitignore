@@ -1,0 +1,10 @@
+data/
+config.json
+wechatauto_logs/
+__pycache__/
+*.pyc
+*.log
+.venv/
+build/
+dist/
+*.spec

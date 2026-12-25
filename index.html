@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WeChat Live</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2307c160'/%3E%3Crect x='14' y='18' width='36' height='24' rx='8' fill='white'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#eef1f5; --card:#ffffff; --line:#e8ecf1; --text:#1f2937; --sub:#6b7280; --muted:#9ca3af;
+    --green:#07c160; --green-d:#06a953; --green-soft:#e9f9f0; --red:#ef4444; --amber:#f59e0b;
+    --radius:14px; --shadow:0 2px 10px rgba(16,24,40,.05);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  body{display:flex;justify-content:center;overflow:hidden}
+  .app{width:100%;max-width:100%;min-width:0;height:100vh;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+
+  /* 顶栏 */
+  .hero{background:linear-gradient(135deg,#0bbf5b 0%,#089e4d 100%);color:#fff;padding:16px 16px 14px;flex-shrink:0}
+  .brand-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .brand{display:flex;align-items:center;gap:10px}
+  .logo{width:36px;height:36px;border-radius:11px;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .title{font-size:16px;font-weight:600;letter-spacing:.2px}
+  .subtitle{font-size:11px;opacity:.88;margin-top:1px}
+  .status-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;font-size:12px}
+  .status-line span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #accountLabel{flex:1;min-width:0}
+  #sseLabel{flex-shrink:0}
+  .pill{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.18);padding:3px 10px;border-radius:99px;font-size:11px}
+  .dot{width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.2)}
+  .dot.amber{background:#fde047;box-shadow:0 0 0 3px rgba(253,224,71,.2)}
+  .dot.gray{background:#e5e7eb;box-shadow:0 0 0 3px rgba(255,255,255,.1)}
+
+  /* 连接卡片 */
+  .conn-card{margin:12px 12px 0;background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 14px}
+  .conn-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .conn-status{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600}
+  .conn-dot{width:8px;height:8px;border-radius:50%;background:#d1d5db}
+  .conn-dot.on{background:var(--green);box-shadow:0 0 0 3px rgba(7,193,96,.15)}
+  .conn-dot.err{background:var(--red);box-shadow:0 0 0 3px rgba(239,68,68,.12)}
+  .conn-meta{margin-top:7px;font-size:11.5px;color:var(--sub);line-height:1.65}
+  .conn-meta b{color:var(--text);font-weight:600}
+  .conn-err{margin-top:6px;font-size:11px;color:var(--red);word-break:break-all;display:none}
+  .conn-actions{display:flex;gap:8px;margin-top:10px}
+  .conn-actions .btn{flex:1}
+  .btn:disabled{opacity:.6;cursor:not-allowed}
+  .mini-btn{font-size:11px;padding:3px 9px;border-radius:6px}
+
+  /* 总开关 */
+  .master-card{margin:10px 12px 0;background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 14px;display:flex;align-items:center;justify-content:space-between}
+  .master-left{display:flex;align-items:center;gap:10px}
+  .master-icon{width:32px;height:32px;border-radius:9px;background:var(--green-soft);color:var(--green);display:flex;align-items:center;justify-content:center}
+  .master-title{font-size:14px;font-weight:600}
+  .master-sub{font-size:11px;color:var(--sub)}
+
+  /* 开关样式 */
+  .switch{position:relative;width:44px;height:25px;flex-shrink:0;cursor:pointer}
+  .switch input{opacity:0;width:0;height:0}
+  .slider{position:absolute;inset:0;background:#d1d5db;border-radius:99px;transition:.2s}
+  .slider:before{content:"";position:absolute;width:19px;height:19px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+  .switch input:checked + .slider{background:var(--green)}
+  .switch input:checked + .slider:before{transform:translateX(19px)}
+  .switch.sm{width:38px;height:22px}
+  .switch.sm .slider:before{width:16px;height:16px}
+  .switch.sm input:checked + .slider:before{transform:translateX(16px)}
+
+  /* 标签页 */
+  .tabs{margin:12px 12px 10px;background:#e4e9f0;border-radius:11px;padding:3px;display:flex;gap:2px;flex-shrink:0}
+  .tab{flex:1;text-align:center;padding:7px 0;font-size:13px;color:var(--sub);border-radius:8px;cursor:pointer;font-weight:500;transition:.15s;user-select:none}
+  .tab.active{background:#fff;color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.08);font-weight:600}
+  .panel{display:none;flex:1;overflow-y:auto;padding:0 12px 12px;min-height:0;min-width:0}
+  .panel.active{display:flex;flex-direction:column}
+
+  /* 消息流 */
+  .feed-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;padding:0 2px;color:var(--sub);font-size:11px;flex-shrink:0;white-space:nowrap}
+  .feed-tools #feedMeta{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .feed-tools .tools-r{flex-shrink:0;white-space:nowrap}
+  .feed-tools span b{color:var(--text)}
+  .link-btn{color:var(--green);cursor:pointer;font-size:12px;background:none;border:none;font-weight:500}
+  .feed{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:9px;padding:2px 0 6px;min-height:120px}
+  .msg{background:var(--card);border-radius:12px;padding:10px 12px;box-shadow:0 1px 3px rgba(16,24,40,.04);animation:fade .25s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .msg-top{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px}
+  .chat-name{font-weight:600;font-size:12px;color:var(--green-d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:72%}
+  .tag-group{font-size:10px;background:var(--green-soft);color:var(--green-d);padding:0 5px;border-radius:4px;margin-left:4px;font-weight:400}
+  .msg-time{color:var(--muted);font-size:11px;flex-shrink:0}
+  .msg-sender{font-size:11px;color:var(--sub);margin-bottom:3px}
+  .msg-sender.self{color:var(--green-d)}
+  .msg-text{font-size:13px;color:var(--text);white-space:pre-wrap;word-break:break-word;max-height:160px;overflow-y:auto}
+  .msg.self .msg-text{color:#0f5132}
+  .empty{background:var(--card);border-radius:12px;padding:34px 20px;text-align:center;color:var(--muted);font-size:12px;border:1px dashed #d6dde6}
+  .empty b{display:block;color:var(--sub);font-size:13px;margin-bottom:6px}
+
+  /* 卡片组 */
+  .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:13px 14px;margin-bottom:10px;min-width:0}
+  .card-title{font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:space-between;margin-bottom:9px}
+  .card-desc{font-size:11px;color:var(--sub);margin-bottom:10px;line-height:1.55}
+  .row{display:flex;align-items:center;justify-content:space-between;padding:8px 0;gap:10px}
+  .row + .row{border-top:1px solid var(--line)}
+  .row-label{font-size:12.5px;font-weight:500}
+  .row-sub{font-size:11px;color:var(--sub);margin-top:1px}
+
+  .seg{display:flex;background:#f0f2f5;border-radius:9px;padding:3px;gap:3px}
+  .seg button{flex:1;min-width:0;border:none;background:transparent;padding:7px 4px;font-size:11.5px;border-radius:7px;color:var(--sub);cursor:pointer;font-weight:500;white-space:nowrap}
+  .seg button.on{background:#fff;color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08);font-weight:600}
+
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+  .chip{display:inline-flex;align-items:center;gap:5px;background:var(--green-soft);color:var(--green-d);padding:4px 9px;border-radius:8px;font-size:12px}
+  .chip button{border:none;background:none;color:var(--green-d);cursor:pointer;font-size:14px;line-height:1;padding:0}
+  .chip-empty{font-size:11px;color:var(--muted);padding:4px 0}
+  .input-wrap{position:relative}
+  input[type=text],input[type=number]{width:100%;border:1px solid #dbe1e8;border-radius:9px;padding:8px 11px;font-size:12.5px;outline:none;background:#fbfcfd;color:var(--text)}
+  input:focus{border-color:var(--green);background:#fff}
+  .btn{border:none;border-radius:9px;padding:8px 12px;font-size:12px;font-weight:500;cursor:pointer;transition:.15s;background:var(--green);color:#fff}
+  .btn:hover{background:var(--green-d)}
+  .btn-ghost{background:#f1f3f6;color:var(--text)}
+  .btn-ghost:hover{background:#e6eaef}
+  .btn-danger{background:#fef2f2;color:var(--red);border:1px solid #fee2e2}
+  .btn-danger:hover{background:#fee2e2}
+  .add-row{display:flex;gap:7px}
+  .dropdown{position:absolute;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);max-height:210px;overflow-y:auto;z-index:20;display:none}
+  .dropdown.open{display:block}
+  .opt{padding:8px 11px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;font-size:12px;border-bottom:1px solid #f5f7fa}
+  .opt:hover{background:#f3fbf6}
+  .opt small{color:var(--muted);font-size:10px}
+  .hint{font-size:11px;color:var(--sub);margin-top:6px}
+
+  pre{background:#111827;color:#d1fae5;border-radius:9px;padding:10px 11px;font-size:11px;line-height:1.55;overflow-x:auto;max-width:100%;font-family:Consolas,"SF Mono",monospace;margin:0}
+  .code-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+  .code-label{font-size:12px;font-weight:600}
+  .copy{font-size:11px;color:var(--green-d);background:var(--green-soft);border:none;padding:3px 9px;border-radius:6px;cursor:pointer;font-weight:500}
+  .url-line{display:flex;align-items:center;gap:6px;background:#f5f7fa;padding:7px 9px;border-radius:8px;font-size:11.5px;font-family:Consolas,monospace;margin-bottom:10px}
+  .url-line span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wh-item{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+  .wh-item input{flex:1}
+  .icon-x{border:none;background:#f3f4f6;color:var(--sub);width:28px;height:32px;border-radius:8px;cursor:pointer;flex-shrink:0}
+  .divider{height:1px;background:var(--line);margin:10px 0}
+
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:#111827;color:#fff;padding:8px 16px;border-radius:99px;font-size:12px;opacity:0;pointer-events:none;transition:.2s;z-index:99;box-shadow:0 6px 20px rgba(0,0,0,.2);white-space:nowrap}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  ::-webkit-scrollbar{width:4px;height:4px}
+  ::-webkit-scrollbar-thumb{background:#d1d5db;border-radius:4px}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- 顶部状态 -->
+  <div class="hero">
+    <div class="brand-row">
+      <div class="brand">
+        <div class="logo">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        </div>
+        <div>
+          <div class="title">WeChat Live</div>
+          <div class="subtitle">本地微信实时消息接口</div>
+        </div>
+      </div>
+      <div class="pill"><span id="heroDot" class="dot"></span><span id="heroState">启动中</span></div>
+    </div>
+    <div class="status-line">
+      <span id="accountLabel">正在检测本地微信…</span>
+      <span id="sseLabel" style="opacity:.85">实时流连接中</span>
+    </div>
+  </div>
+
+  <!-- 本地微信真实连接卡片 -->
+  <div class="conn-card">
+    <div class="conn-head">
+      <div class="conn-status"><span id="connDot" class="conn-dot"></span><span id="connTitle">未连接本地微信</span></div>
+      <button class="btn mini-btn" id="connectBtn" onclick="connectWechat()">连接本地微信</button>
+    </div>
+    <div class="conn-meta" id="connMeta">使用前请先打开电脑版微信并登录。点击右侧按钮，真实读取本机微信的账号、会话和数据库。</div>
+    <div class="conn-err" id="connErr"></div>
+  </div>
+
+  <!-- 实时同步总开关 -->
+  <div class="master-card">
+    <div class="master-left">
+      <div class="master-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+      </div>
+      <div>
+        <div class="master-title">实时同步</div>
+        <div class="master-sub" id="masterSub">开启后持续同步本地微信新消息</div>
+      </div>
+    </div>
+    <label class="switch"><input type="checkbox" id="runningSwitch" onchange="toggleRunning(this.checked)"><span class="slider"></span></label>
+  </div>
+
+  <!-- 标签栏 -->
+  <div class="tabs">
+    <div class="tab active" data-tab="feed" onclick="switchTab('feed')">消息流</div>
+    <div class="tab" data-tab="api" onclick="switchTab('api')">接口接入</div>
+    <div class="tab" data-tab="cfg" onclick="switchTab('cfg')">开关设置</div>
+  </div>
+
+  <!-- 1. 消息流 -->
+  <div class="panel active" id="panel-feed">
+    <div class="feed-tools">
+      <span id="feedMeta">已接收 <b>0</b> 条</span>
+      <div class="tools-r">
+        <button class="link-btn" onclick="fetchRecent(this)" id="fetchBtn" style="font-weight:600">拉取最近消息</button>
+        <button class="link-btn" style="margin-left:8px" onclick="toggleAutoScroll()" id="scrollBtn">跟随：开</button>
+        <button class="link-btn" style="margin-left:8px" onclick="reloadMessages()">刷新</button>
+      </div>
+    </div>
+    <div class="feed" id="feed"></div>
+  </div>
+
+  <!-- 2. 接口接入 -->
+  <div class="panel" id="panel-api">
+    <div class="card">
+      <div class="card-title">服务地址</div>
+      <div class="url-line"><span id="baseUrlText"></span><button class="copy" onclick="copyText(location.origin)">复制</button></div>
+      <div class="card-desc" style="margin:0">任何 AI、网页、脚本都可以调用下面这些接口。已开启跨域（CORS），浏览器网页可直接访问。</div>
+    </div>
+
+    <div class="card">
+      <div class="code-head"><span class="code-label">1. 拉取历史 / 增量轮询</span><button class="copy" onclick="copyEl('codeRest')">复制</button></div>
+      <div class="card-desc">用返回的最后一条 id 作为下次 since_id，即可只拿新消息。</div>
+      <pre id="codeRest">GET /api/messages?since_id=0&amp;limit=100</pre>
+    </div>
+
+    <div class="card">
+      <div class="code-head"><span class="code-label">2. 实时推送流（SSE）</span><button class="copy" onclick="copyEl('codeSse')">复制</button></div>
+      <div class="card-desc">网页或程序订阅后，每来一条新消息立刻收到推送。</div>
+      <pre id="codeSse">const es = new EventSource('/api/stream');
+es.addEventListener('message', e =&gt; {
+  const msg = JSON.parse(e.data);
+  console.log(msg);
+});</pre>
+    </div>
+
+    <div class="card">
+      <div class="row" style="padding-top:0;border:none">
+        <div><div class="row-label">3. Webhook 主动回调</div><div class="row-sub">有新消息时 POST JSON 到你填写的地址</div></div>
+        <label class="switch sm"><input type="checkbox" id="whSwitch" onchange="saveConfig({webhook_enabled:this.checked})"><span class="slider"></span></label>
+      </div>
+      <div id="whList" style="margin-top:8px"></div>
+      <button class="btn btn-ghost" style="width:100%;margin-top:4px" onclick="addWhRow('')">+ 添加推送地址</button>
+      <button class="btn" style="width:100%;margin-top:8px" onclick="testWebhook()">发送测试推送</button>
+      <div class="hint" id="whHint"></div>
+    </div>
+  </div>
+
+  <!-- 3. 开关设置 -->
+  <div class="panel" id="panel-cfg">
+    <div class="card">
+      <div class="card-title">采集范围</div>
+      <div class="seg" style="margin-bottom:10px">
+        <button id="scopeAll" onclick="setScope('all')">全部会话</button>
+        <button id="scopeWl" onclick="setScope('whitelist')">仅指定会话（白名单）</button>
+      </div>
+      <div id="wlBlock">
+        <div class="card-desc">支持群名、备注名、昵称或原始账号。输入关键词可直接从本地会话中选择。</div>
+        <div class="chips" id="wlChips"></div>
+        <div class="input-wrap">
+          <div class="add-row">
+            <input type="text" id="wlInput" placeholder="搜索会话，或直接输入名称" autocomplete="off" oninput="onWlInput()" onfocus="onWlInput()">
+            <button class="btn" style="white-space:nowrap;flex-shrink:0" onclick="addWlManual()">添加</button>
+          </div>
+          <div class="dropdown" id="wlDropdown"></div>
+        </div>
+        <div class="hint" id="wlHint">未填写白名单时，切到「仅指定会话」不会抓任何内容。</div>
+      </div>
+      <div class="divider"></div>
+      <div class="row" style="border:none">
+        <div><div class="row-label">包含自己发送的消息</div><div class="row-sub">关闭后只抓别人发来的消息</div></div>
+        <label class="switch sm"><input type="checkbox" id="selfSwitch" onchange="saveConfig({include_self:this.checked})"><span class="slider"></span></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">轮询频率</div>
+      <div class="row" style="border:none;padding:0">
+        <span class="row-label">检测间隔</span>
+        <span style="font-weight:600;color:var(--green-d)" id="intervalVal">3 秒</span>
+      </div>
+      <input type="range" id="intervalRange" min="1" max="30" step="1" value="3" style="width:100%;margin:8px 0 2px;accent-color:#07c160" oninput="document.getElementById('intervalVal').textContent=this.value+' 秒'" onchange="saveConfig({interval:Number(this.value)})">
+      <div class="card-desc" style="margin:4px 0 0">间隔越短越实时；无新消息时每轮检测约 50 毫秒，几乎不占资源。</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">本地数据</div>
+      <div class="card-desc">消息保存在本程序目录的 data/messages.db，不会上传到任何第三方服务器。</div>
+      <button class="btn btn-danger" style="width:100%" onclick="clearData()">清空本地已存消息</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let cfg = null;
+let lastId = 0;
+let autoScroll = true;
+let allSessions = [];
+let toastTimer = null;
+
+function toast(t){
+  const el = document.getElementById('toast');
+  el.textContent = t; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>el.classList.remove('show'), 2000);
+}
+
+function switchTab(name){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active', t.dataset.tab===name));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active', p.id==='panel-'+name));
+  if(name==='cfg') loadSessions();
+  if(name==='feed' && autoScroll) scrollBottom();
+}
+
+function copyText(t){
+  navigator.clipboard.writeText(t).then(()=>toast('已复制'), ()=>toast('复制失败'));
+}
+function copyEl(id){ copyText(document.getElementById(id).innerText); }
+
+function toggleAutoScroll(){
+  autoScroll = !autoScroll;
+  document.getElementById('scrollBtn').textContent = '跟随：' + (autoScroll?'开':'关');
+  if(autoScroll) scrollBottom();
+}
+function scrollBottom(){
+  const f = document.getElementById('feed');
+  f.scrollTop = f.scrollHeight;
+}
+function esc(s){
+  return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderMsg(m, append=true){
+  const f = document.getElementById('feed');
+  const empty = f.querySelector('.empty');
+  if(empty) empty.remove();
+  const div = document.createElement('div');
+  div.className = 'msg' + (m.is_self ? ' self' : '');
+  const tm = (m.time || '').slice(11,16) || '';
+  const groupTag = m.is_group ? '<span class="tag-group">群</span>' : '';
+  div.innerHTML =
+    `<div class="msg-top"><span class="chat-name">${esc(m.chat)}${groupTag}</span><span class="msg-time">${esc(tm)}</span></div>` +
+    `<div class="msg-sender ${m.is_self?'self':''}">${esc(m.is_self?'我':m.sender)}</div>` +
+    `<div class="msg-text">${esc(m.content)}</div>`;
+  if(append) f.appendChild(div); else f.prepend(div);
+  while(f.children.length > 300) f.removeChild(f.lastChild);
+}
+
+async function reloadMessages(){
+  try{
+    const r = await fetch('/api/messages?limit=80&since_id=0');
+    const d = await r.json();
+    const f = document.getElementById('feed');
+    f.innerHTML = '';
+    lastId = 0;
+    if(!d.messages.length){
+      f.innerHTML = '<div class="empty"><b>还没有同步到消息</b>先点上方「连接本地微信」确认真连上，<br>再点「拉取最近消息」立即看到本地真实聊天；<br>之后新消息会在几秒内自动同步过来。</div>';
+      document.getElementById('feedMeta').innerHTML = '已接收 <b>0</b> 条';
+      return;
+    }
+    d.messages.forEach(m=>{ renderMsg(m); lastId = Math.max(lastId, m.id); });
+    document.getElementById('feedMeta').innerHTML = `共同步 <b>${lastId}</b> 条`;
+    scrollBottom();
+  }catch(e){}
+}
+
+async function connectWechat(){
+  const btn = document.getElementById('connectBtn');
+  const errEl = document.getElementById('connErr');
+  btn.disabled = true; btn.textContent = '连接中…';
+  errEl.style.display = 'none';
+  document.getElementById('connMeta').textContent = '正在真实读取微信进程、解密数据库并读取会话列表（首次约需 10–20 秒）…';
+  try{
+    const r = await fetch('/api/connect', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({enable_listen:true})});
+    const d = await r.json();
+    if(d.ok){
+      toast('已真实连接：' + (d.account || '本地微信'));
+      refreshStatus();
+    }else{
+      errEl.textContent = '连接失败：' + (d.error || '未知错误');
+      errEl.style.display = 'block';
+      document.getElementById('connMeta').textContent = '请确认电脑版微信已打开并登录（如微信以管理员运行，本软件也需以管理员运行）。';
+      toast('连接微信失败，请查看提示');
+      refreshStatus();
+    }
+  }catch(e){
+    errEl.textContent = '请求失败：' + e;
+    errEl.style.display = 'block';
+  }finally{
+    btn.disabled = false; btn.textContent = '重新连接';
+  }
+}
+
+async function fetchRecent(){
+  const btn = document.getElementById('fetchBtn');
+  btn.disabled = true; btn.textContent = '拉取中…';
+  try{
+    const r = await fetch('/api/fetch_recent', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({limit:20})});
+    const d = await r.json();
+    if(d.ok){
+      await reloadMessages();
+      toast(`已从 ${d.scanned_chats} 个最近会话拉到 ${d.found} 条真实消息（新入库 ${d.new_saved} 条）`);
+    }else{
+      toast('拉取失败：' + (d.error || '请先连接微信'));
+      document.getElementById('connErr').textContent = '拉取失败：' + (d.error || '');
+      document.getElementById('connErr').style.display = 'block';
+    }
+    refreshStatus();
+  }catch(e){
+    toast('请求失败');
+  }finally{
+    btn.disabled = false; btn.textContent = '拉取最近消息';
+  }
+}
+
+function connectStream(){
+  const es = new EventSource('/api/stream');
+  const label = document.getElementById('sseLabel');
+  let firstReady = true;
+  es.addEventListener('ready', ()=>{
+    label.textContent = '实时流已连接';
+    if(!firstReady) reloadMessages();  // 断线重连后补齐断线期间的消息
+    firstReady = false;
+  });
+  es.addEventListener('message', (e)=>{
+    const m = JSON.parse(e.data);
+    if(m.id > lastId){
+      const f = document.getElementById('feed');
+      if(f.querySelector('.empty')) f.innerHTML = '';
+      renderMsg(m);
+      lastId = m.id;
+      document.getElementById('feedMeta').innerHTML = `已同步 <b>${lastId}</b> 条`;
+      if(autoScroll) scrollBottom();
+    }
+  });
+  es.onerror = ()=>{ label.textContent = '实时流重连中…'; };
+}
+
+async function refreshStatus(){
+  try{
+    const r = await fetch('/api/status');
+    const d = await r.json();
+    const c = d.config;
+    document.getElementById('heroDot').className = 'dot' + (!c.running ? ' gray' : (!d.wechat_connected ? ' amber' : ''));
+    document.getElementById('heroState').textContent = !c.running ? '已暂停' : (d.wechat_connected ? '同步中' : (d.wechat_running ? '未连接' : '微信未开'));
+    document.getElementById('accountLabel').textContent = d.wechat_connected
+      ? `已连接：${d.account || '本地微信'}`
+      : (d.wechat_running ? '微信已打开 · 点击「连接本地微信」' : '请先打开电脑版微信并登录');
+    document.getElementById('runningSwitch').checked = c.running;
+    document.getElementById('masterSub').textContent = c.running
+      ? `每 ${c.interval} 秒同步一次 · 已同步 ${d.stored_count} 条`
+      : '同步已关闭，不再读取新消息';
+
+    // 连接卡片真实信息
+    const dot = document.getElementById('connDot');
+    const btn = document.getElementById('connectBtn');
+    const errEl = document.getElementById('connErr');
+    if(d.wechat_connected){
+      dot.className = 'conn-dot on';
+      document.getElementById('connTitle').textContent = '已连接本地微信';
+      document.getElementById('connMeta').innerHTML =
+        `账号：<b>${esc(d.account)}</b><br>` +
+        `微信号：<b>${esc(d.account_id || '—')}</b><br>` +
+        `读取到 <b>${d.session_count || '—'}</b> 个会话 · <b>${d.table_count || '—'}</b> 张消息表 · 连接于 ${esc((d.connected_at||'').slice(11,19) || '—')}`;
+      if(!btn.disabled) btn.textContent = '重新连接';
+    }else{
+      dot.className = !d.wechat_running ? 'conn-dot err' : (c.running ? 'conn-dot' : 'conn-dot err');
+      document.getElementById('connTitle').textContent = !d.wechat_running ? '微信未运行（请先打开微信）' : (c.running ? '尚未连接本地微信' : '同步已暂停');
+      if(!btn.disabled) btn.textContent = '连接本地微信';
+      if(!d.wechat_running){
+        document.getElementById('connMeta').innerHTML = '本工具只读取<b>电脑版微信（4.x）</b>的数据，请先打开电脑微信并登录账号，再回来点击「连接本地微信」。';
+      }
+    }
+
+    if(cfg === null) applyConfigToUI(c);
+  }catch(e){}
+}
+
+function applyConfigToUI(c){
+  cfg = c;
+  document.getElementById('scopeAll').classList.toggle('on', c.scope==='all');
+  document.getElementById('scopeWl').classList.toggle('on', c.scope==='whitelist');
+  document.getElementById('selfSwitch').checked = c.include_self;
+  document.getElementById('whSwitch').checked = c.webhook_enabled;
+  document.getElementById('intervalRange').value = c.interval;
+  document.getElementById('intervalVal').textContent = c.interval + ' 秒';
+  renderWlChips();
+  renderWhList();
+}
+
+async function saveConfig(patch){
+  try{
+    const r = await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(patch)});
+    const d = await r.json();
+    applyConfigToUI(d.config);
+    refreshStatus();
+    return d.config;
+  }catch(e){ toast('保存失败'); }
+}
+
+async function toggleRunning(on){
+  if(on){
+    toast('正在连接并开启同步…');
+    await connectWechat();
+    saveConfig({running:true});
+  }else{
+    saveConfig({running:false});
+    toast('已暂停实时同步');
+  }
+}
+
+function setScope(s){
+  saveConfig({scope:s});
+  toast(s==='all' ? '已切换为：抓取全部会话' : '已切换为：仅抓取白名单会话');
+}
+
+function renderWlChips(){
+  const box = document.getElementById('wlChips');
+  box.innerHTML = '';
+  if(!cfg.whitelist.length){
+    box.innerHTML = '<span class="chip-empty">暂无指定会话</span>';
+    return;
+  }
+  cfg.whitelist.forEach((w, i)=>{
+    const s = allSessions.find(x=>x.username===w);
+    const label = s ? s.name : w;
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.innerHTML = `<span>${esc(label)}</span><button onclick="removeWl(${i})">×</button>`;
+    box.appendChild(chip);
+  });
+}
+
+function removeWl(i){
+  const next = cfg.whitelist.slice();
+  next.splice(i, 1);
+  saveConfig({whitelist:next});
+}
+
+async function loadSessions(){
+  try{
+    const r = await fetch('/api/sessions');
+    const d = await r.json();
+    allSessions = d.sessions || [];
+    if(cfg) renderWlChips();
+  }catch(e){}
+}
+
+function onWlInput(){
+  const q = document.getElementById('wlInput').value.trim().toLowerCase();
+  const dd = document.getElementById('wlDropdown');
+  const hits = allSessions.filter(s=>!cfg.whitelist.includes(s.username) && s.name.toLowerCase().includes(q)).slice(0, 20);
+  if(!hits.length){
+    dd.innerHTML = `<div class="opt" style="color:#9ca3af">${allSessions.length ? '无匹配会话，可直接点「添加」按名称添加' : '本地会话列表为空（需微信在线）'}</div>`;
+  }else{
+    dd.innerHTML = '';
+    hits.forEach(h=>{
+      const div = document.createElement('div');
+      div.className = 'opt';
+      div.innerHTML = `<span>${esc(h.name)}</span><small>${h.is_group?'群聊':'联系人'}</small>`;
+      div.onclick = ()=>{ chooseWl(h.username); };
+      dd.appendChild(div);
+    });
+  }
+  dd.classList.add('open');
+}
+document.addEventListener('click', e=>{ if(!e.target.closest('.input-wrap')) document.getElementById('wlDropdown').classList.remove('open'); });
+
+function chooseWl(username){
+  if(!cfg.whitelist.includes(username)) saveConfig({whitelist:[...cfg.whitelist, username]});
+  document.getElementById('wlInput').value = '';
+  document.getElementById('wlDropdown').classList.remove('open');
+}
+
+function addWlManual(){
+  const v = document.getElementById('wlInput').value.trim();
+  if(!v) return;
+  chooseWl(v);
+}
+
+function renderWhList(){
+  const box = document.getElementById('whList');
+  box.innerHTML = '';
+  const urls = cfg.webhook_urls.length ? cfg.webhook_urls : [];
+  urls.forEach((u, i)=>{
+    const row = document.createElement('div');
+    row.className = 'wh-item';
+    row.innerHTML = `<input type="text" value="${esc(u)}" placeholder="https://example.com/webhook" onchange="updateWh(${i}, this.value)"><button class="icon-x" onclick="removeWh(${i})">×</button>`;
+    box.appendChild(row);
+  });
+}
+
+function addWhRow(url){
+  const next = cfg.webhook_urls.slice();
+  next.push(url);
+  saveConfig({webhook_urls:next});
+}
+function updateWh(i, val){
+  const next = cfg.webhook_urls.slice();
+  next[i] = val.trim();
+  saveConfig({webhook_urls:next.filter(Boolean)});
+}
+function removeWh(i){
+  const next = cfg.webhook_urls.slice();
+  next.splice(i, 1);
+  saveConfig({webhook_urls:next});
+}
+
+async function testWebhook(){
+  const urls = cfg.webhook_urls.filter(Boolean);
+  if(!urls.length){ toast('请先填写推送地址'); return; }
+  document.getElementById('whHint').textContent = '正在发送测试…';
+  try{
+    const r = await fetch('/api/webhook/test', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({urls})});
+    const d = await r.json();
+    const okAll = d.results.every(x=>x.ok);
+    document.getElementById('whHint').textContent = d.results.map(x=>x.ok ? `✔ ${x.url}（HTTP ${x.status}）` : `✘ ${x.url}：${x.error}`).join('；');
+    toast(okAll ? '测试推送全部成功' : '部分地址推送失败');
+  }catch(e){
+    document.getElementById('whHint').textContent = '测试请求失败';
+  }
+}
+
+async function clearData(){
+  if(!confirm('确定清空本地已保存的所有消息吗？此操作不可恢复。')) return;
+  await fetch('/api/clear', {method:'POST'});
+  toast('本地消息已清空');
+  reloadMessages();
+}
+
+document.getElementById('baseUrlText').textContent = location.origin + '/api';
+reloadMessages();
+connectStream();
+refreshStatus();
+setInterval(refreshStatus, 4000);
+</script>
+</body>
+</html>
