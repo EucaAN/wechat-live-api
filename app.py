@@ -175,20 +175,28 @@ def insert_messages(items: list[dict]) -> list[dict]:
     return inserted
 
 
-def query_messages(since_id: int = 0, limit: int = 100, chat: str = "", q: str = "") -> list[dict]:
+def query_messages(since_id: int = 0, limit: int = 100, chat: str = "", q: str = "",
+                   since_ts: int = 0, order: str = "asc") -> list[dict]:
     sql = "SELECT * FROM messages WHERE id > ?"
     args: list = [since_id]
     if chat:
-        sql += " AND chat_id = ?"
-        args.append(chat)
+        sql += " AND (chat_id = ? OR chat = ? OR chat LIKE ?)"
+        args += [chat, chat, f"%{chat}%"]
     if q:
         sql += " AND (content LIKE ? OR sender LIKE ? OR chat LIKE ?)"
         like = f"%{q}%"
         args += [like, like, like]
-    sql += " ORDER BY id ASC LIMIT ?"
+    if since_ts:
+        sql += " AND timestamp >= ?"
+        args.append(since_ts)
+    desc = str(order).lower() == "desc"
+    sql += f" ORDER BY id {'DESC' if desc else 'ASC'} LIMIT ?"
     args.append(max(1, min(2000, limit)))
     with _db_lock, _db_conn() as c:
-        return [dict(r) for r in c.execute(sql, args).fetchall()]
+        rows = [dict(r) for r in c.execute(sql, args).fetchall()]
+    if desc:
+        rows.reverse()  # 取最新 N 条后按时间正序排列，方便阅读对话上下文
+    return rows
 
 
 # ------------------------------------------------------------------
@@ -630,7 +638,11 @@ class ListenerEngine:
                 content = "[图片]"
             elif "<appmsg" in content[:500] or "<msg>" in content[:50]:
                 t = re.search(r"<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?</title>", content)
-                content = "[卡片] " + t.group(1).strip() if t and t.group(1).strip() else "[卡片/引用消息]"
+                title = t.group(1).strip() if t else ""
+                if "<type>6</type>" in content[:1500] and title:
+                    content = "[文件] " + title
+                else:
+                    content = "[卡片] " + title if title else "[卡片/引用消息]"
         if not content:
             return None
         sid = item.get("real_sender_id")
@@ -957,6 +969,122 @@ class ListenerEngine:
             finally:
                 self._close_all(conns)
 
+    def pull_chat_history(self, chat_query: str, limit: int = 50) -> dict:
+        """按需从本地微信拉取指定联系人/群聊的最近 N 条历史消息（含双方发言，无视白名单范围）。"""
+        chat_query = (chat_query or "").strip()
+        if not chat_query:
+            return {"ok": False, "error": "请提供联系人昵称、备注或群聊名称。"}
+        limit = _safe_int(limit, 50, 1, 200)
+        if not is_wechat_running():
+            return {"ok": False, "error": "未检测到电脑微信运行，请先打开电脑微信并登录。"}
+        with self.io_lock:
+            if self.db is None or not self.state.get("wechat_connected"):
+                r = self.connect_now(enable_listen=False)
+                if not r["ok"]:
+                    return r
+            db = self.db
+            cfg = dict(get_config(), include_self=True)  # 明确拉历史时保留双方对话上下文
+            self_wxid = getattr(db, "wxid", "") or ""
+            conns: dict = {}
+            try:
+                conns = self._sync_mirrors(db)
+                table_loc = {}
+                for rel, c in conns.items():
+                    for t in self._table_names(c):
+                        table_loc[t] = (rel, c)
+
+                # 汇总候选会话：原始会话列表 + 联系人/群名搜索解析
+                pool: dict[str, str] = {}
+                for s in db.get_sessions(limit=3000):
+                    u = s.get("username", "")
+                    if u and not u.startswith("gh_"):
+                        pool[u] = self._chat_name(db, u) or u
+                try:
+                    for u, label in self._resolve_whitelist(db, [chat_query]).items():
+                        pool[u] = label or pool.get(u) or u
+                except Exception:
+                    pass
+
+                q_low = chat_query.lower()
+                exact_u = [(u, n) for u, n in pool.items() if u.lower() == q_low]
+                exact_n = [(u, n) for u, n in pool.items() if n and n.lower() == q_low]
+                partial = [(u, n) for u, n in pool.items()
+                           if (n and q_low in n.lower()) and (u, n) not in exact_u and (u, n) not in exact_n]
+                targets = (exact_u + exact_n + partial)[:5]
+                if not targets:
+                    return {"ok": False, "error": (
+                        f"未找到名称与「{chat_query}」匹配的联系人和群聊。"
+                        "请确认名字是否正确（可先通过会话列表确认群名/备注），或确认对方近期有过会话。"
+                    )}
+
+                found: list[dict] = []
+                matched_info = []
+                for chat_id, chat_name in targets:
+                    tname = table_of(chat_id)
+                    if tname not in table_loc:
+                        continue
+                    rel, c = table_loc[tname]
+                    try:
+                        cols = {r[1] for r in c.execute(f"PRAGMA table_info({tname})").fetchall()}
+                        sel = [x for x in WANTED_COLS if x in cols]
+                        if "sort_seq" not in sel:
+                            continue
+                        rows = c.execute(
+                            f"SELECT {', '.join(sel)} FROM {tname} ORDER BY sort_seq DESC LIMIT ?",
+                            (limit,),
+                        ).fetchall()
+                        sidx = self._sender_index(c)
+                        before_n = len(found)
+                        for r in rows:
+                            it = self._row_to_item(db, f"{rel}|{tname}", tname, chat_id, chat_name,
+                                                   dict(zip(sel, r)), sidx, self_wxid, cfg)
+                            if it:
+                                found.append(it)
+                        if len(found) > before_n:
+                            matched_info.append({"chat_id": chat_id, "chat": chat_name, "is_group": chat_id.endswith("@chatroom")})
+                    except Exception:
+                        continue
+
+                if not found:
+                    return {"ok": False, "error": (
+                        f"找到匹配会话（{', '.join(n for _, n in targets[:3])}），但本地消息表中未读到可解析的文字记录。"
+                        "如果对方只发过图片/文件或记录尚未同步到电脑端，可能暂时为空。"
+                    )}
+
+                # 去重 + 按时间正序排列，取最新 limit 条
+                uniq = {m["msg_key"]: m for m in found}
+                chosen_all = sorted(uniq.values(), key=lambda x: (x.get("timestamp") or 0, x.get("sort_seq") or 0))
+                chosen = chosen_all[-limit:]
+                saved = insert_messages(chosen)
+                for msg in saved:
+                    m2 = dict(msg)
+                    m2.pop("sort_seq", None)
+                    broadcast(m2)
+
+                keys = [m["msg_key"] for m in chosen]
+                out_rows = []
+                with _db_lock, _db_conn() as sc:
+                    for i in range(0, len(keys), 200):
+                        chunk = keys[i:i + 200]
+                        ph = ",".join("?" * len(chunk))
+                        for r in sc.execute(f"SELECT * FROM messages WHERE msg_key IN ({ph})", chunk).fetchall():
+                            out_rows.append(dict(r))
+                order_map = {m["msg_key"]: idx for idx, m in enumerate(chosen)}
+                out_rows.sort(key=lambda r: order_map.get(r["msg_key"], 99999))
+
+                return {
+                    "ok": True,
+                    "query": chat_query,
+                    "matched_chats": matched_info,
+                    "count": len(out_rows),
+                    "new_saved": len(saved),
+                    "messages": out_rows,
+                }
+            except Exception as e:  # noqa: BLE001
+                return {"ok": False, "error": friendly_error(e)}
+            finally:
+                self._close_all(conns)
+
     def list_sessions(self, refresh: bool = False) -> list:
         with self.io_lock:
             now = time.time()
@@ -1055,13 +1183,26 @@ def api_config():
     return jsonify({"ok": True, "config": cfg})
 
 
+@app.route("/api/pull_history", methods=["POST"])
+def api_pull_history():
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        body = {}
+    chat = str(body.get("chat") or "").strip()[:100]
+    limit = _safe_int(body.get("limit", 50), 50, 1, 200)
+    res = engine.pull_chat_history(chat_query=chat, limit=limit)
+    return jsonify(res)
+
+
 @app.route("/api/messages")
 def api_messages():
     since_id = _safe_int(request.args.get("since_id"), 0, 0, 2**62)
     limit = _safe_int(request.args.get("limit"), 100, 1, 2000)
     chat = request.args.get("chat", "")
     q = request.args.get("q", "")
-    rows = query_messages(since_id=since_id, limit=limit, chat=chat, q=q)
+    since_ts = _safe_int(request.args.get("since_ts"), 0, 0, 2**62)
+    order = request.args.get("order", "asc")
+    rows = query_messages(since_id=since_id, limit=limit, chat=chat, q=q, since_ts=since_ts, order=order)
     return jsonify({"ok": True, "count": len(rows), "messages": rows})
 
 
@@ -1322,7 +1463,7 @@ if __name__ == "__main__":
     parser.add_argument("--host", default="127.0.0.1", help="服务绑定地址，默认 127.0.0.1")
     parser.add_argument("--port", type=int, default=8765, help="端口号，默认 8765")
     parser.add_argument("--no-window", action="store_true", help="不自动打开窗口，仅后台运行服务")
-    parser.add_argument("--browser", action="store_true", help="使用 Edge 应用模式窗口而非原生桌面窗口")
+    parser.add_argument("--browser", action="store_true", help="用普通浏览器标签页打开控制台，而不是独立小窗口")
     args = parser.parse_args()
 
     is_local = args.host in ("127.0.0.1", "localhost")
